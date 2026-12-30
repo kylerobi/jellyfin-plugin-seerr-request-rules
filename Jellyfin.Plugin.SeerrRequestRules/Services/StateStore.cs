@@ -10,7 +10,7 @@ public class LogLine
 {
     public DateTime Utc { get; set; } = DateTime.UtcNow;
 
-    /// <summary>trimmed, declined, approved, requested, retried, waiting, settings, failed or info.</summary>
+    /// <summary>trimmed, declined, emailed, approved, requested, retried, waiting, settings, failed or info.</summary>
     public string Kind { get; set; } = string.Empty;
 
     /// <summary>Only what would have happened.</summary>

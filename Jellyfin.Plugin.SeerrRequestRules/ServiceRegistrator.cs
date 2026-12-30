@@ -19,6 +19,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<StateStore>();
         serviceCollection.AddSingleton<WatchProgress>();
         serviceCollection.AddSingleton<OtherAutoRequest>();
+        serviceCollection.AddSingleton<DeclineMail>();
         serviceCollection.AddSingleton<RequestRules>();
         serviceCollection.AddSingleton<AutoApprove>();
         serviceCollection.AddSingleton<NextSeason>();

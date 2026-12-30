@@ -9,7 +9,7 @@ namespace Jellyfin.Plugin.SeerrRequestRules.Api;
 [ApiController]
 [Route("SeerrRequestRules")]
 [Authorize(Policy = "RequiresElevation")]
-public class SeerrRequestRulesController(SeerrClient seerr, SeerrSource source, StateStore state, AutoApprove autoApprove, OtherAutoRequest other, Worker worker) : ControllerBase
+public class SeerrRequestRulesController(SeerrClient seerr, SeerrSource source, StateStore state, AutoApprove autoApprove, OtherAutoRequest other, DeclineMail mail, Worker worker) : ControllerBase
 {
     [HttpGet("Status")]
     public IActionResult Status()
@@ -22,6 +22,7 @@ public class SeerrRequestRulesController(SeerrClient seerr, SeerrSource source, 
             error = worker.LastError,
             lastCheck = worker.LastCheckUtc,
             enhanced = other.Status(),
+            email = EmailHubBridge.IsReady ? "ready" : EmailHubBridge.IsInstalled ? "setup" : "missing",
             changed = state.Read(s => s.AutoApprove.Count),
             newPeopleChanged = state.Read(s => s.AutoApproveDefault is not null),
             newPeopleHave = AutoApprove.Split(autoApprove.Default).Remove != 0,
@@ -55,6 +56,27 @@ public class SeerrRequestRulesController(SeerrClient seerr, SeerrSource source, 
         await worker.RunAsync(true, ct).ConfigureAwait(false);
         return Status();
     }
+
+    /// <summary>Sends the administrator an example of the email about a declined season.</summary>
+    [HttpPost("SampleEmail")]
+    public Task<IActionResult> SampleEmail(CancellationToken ct) => AnswerAsync(async () =>
+    {
+        if (!Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value, out var me))
+        {
+            throw new InvalidOperationException("Sign in as an administrator to get an example.");
+        }
+
+        try
+        {
+            await mail.SampleAsync(Plugin.Instance!.Configuration, me, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (InvalidOperationException or SeerrException or HttpRequestException or OperationCanceledException))
+        {
+            throw new InvalidOperationException("Email Hub couldn't send it. Its Logs tab says why.");
+        }
+
+        return new { ok = true };
+    }, ct);
 
     /// <summary>Other installed plugins that already hold a Seerr address and key (names and addresses only).</summary>
     [HttpGet("Sources")]
