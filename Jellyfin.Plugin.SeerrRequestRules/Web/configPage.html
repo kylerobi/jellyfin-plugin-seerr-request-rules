@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Seerr Request Rules</title>
+</head>
+<body>
+<div id="SeerrRequestRulesPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
+    <div data-role="content">
+        <div class="content-primary">
+            <!-- Asks for the Tabs and Menus plugin when it isn't there. Same block in every plugin of the catalog; its source is
+                 docs/needs-tabs-and-menus.html in jellyfin-plugin-tabs-and-menus. Paste it at the top of the settings page, inside
+                 its content-primary element, and set data-plugin to the plugin's name. -->
+            <div class="needsTabsAndMenus" data-plugin="Seerr Request Rules" role="status" hidden style="border:1px solid #096b48;border-radius:.6em;padding:1em 1.2em;margin:0 0 1.5em;background:rgba(9,107,72,.18);"></div>
+            <script>
+            (function () {
+                var id = 'fbacd0b6fd464a05b0a42045d6a135b0';
+                var first = [2, 0, 0, 293]; // before this it was called Custom Tabs
+                var plain = function (guid) { return String(guid || '').replace(/-/g, '').toLowerCase(); };
+                var isNew = function (version) {
+                    var parts = String(version || '').split('.').map(Number);
+                    for (var i = 0; i < 4; i++) {
+                        if ((parts[i] || 0) !== first[i]) { return (parts[i] || 0) > first[i]; }
+                    }
+                    return true;
+                };
+                var get = function (path) { return ApiClient.getJSON(ApiClient.getUrl(path)); };
+                var post = function (path, query) { return ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl(path, query) }); };
+
+                document.querySelectorAll('.needsTabsAndMenus:not([data-ready])').forEach(function (box) {
+                    box.setAttribute('data-ready', '');
+                    var plugin = box.getAttribute('data-plugin');
+                    var show = function (text, label, action) {
+                        box.replaceChildren();
+                        var line = document.createElement('div');
+                        line.textContent = text;
+                        box.appendChild(line);
+                        if (label) {
+                            var button = document.createElement('button');
+                            button.type = 'button';
+                            button.className = 'raised button-submit emby-button';
+                            button.style.marginTop = '.8em';
+                            button.textContent = label;
+                            button.addEventListener('click', function () {
+                                button.disabled = true;
+                                button.textContent = 'One moment...';
+                                action().catch(function (error) {
+                                    console.error('Tabs and Menus could not be installed', error);
+                                    show('That didn\'t work. You can install Tabs and Menus from the catalog on the Dashboard\'s Plugins page instead.', 'Try again', action);
+                                });
+                            });
+                            box.appendChild(button);
+                        }
+                        box.hidden = false;
+                    };
+                    var restart = function () { show('Restart Jellyfin to finish the change to Tabs and Menus.'); };
+                    var install = function () {
+                        return get('Packages').then(function (packages) {
+                            var found = null;
+                            (packages || []).forEach(function (item) {
+                                if (plain(item.guid || item.Guid || item.id || item.Id) !== id) { return; }
+                                (item.versions || item.Versions || []).forEach(function (v) {
+                                    if (!found && isNew(v.version || v.Version)) {
+                                        found = { name: item.name || item.Name, version: v.version || v.Version, repository: v.repositoryUrl || v.RepositoryUrl };
+                                    }
+                                });
+                            });
+                            if (!found) {
+                                show('Tabs and Menus isn\'t in your plugin catalogs. Add this repository on the Dashboard\'s Plugins page, then try again: '
+                                    + 'https://raw.githubusercontent.com/kylerobi/jellyfin-plugin-repo/main/manifest.json', 'Try again', install);
+                                return null;
+                            }
+                            var query = { assemblyGuid: id, version: found.version };
+                            if (found.repository) { query.repositoryUrl = found.repository; }
+                            return post('Packages/Installed/' + encodeURIComponent(found.name), query).then(restart);
+                        });
+                    };
+
+                    // Tabs and Menus is for Jellyfin 12 and newer.
+                    get('System/Info/Public').then(function (server) {
+                        return parseInt(server.Version, 10) < 12 ? null : get('Plugins');
+                    }).then(function (plugins) {
+                        if (!plugins) { return; }
+                        var mine = plugins.filter(function (p) { return plain(p.Id) === id && p.Status !== 'Deleted'; });
+                        var current = mine.filter(function (p) { return isNew(p.Version); });
+                        var has = function (status) { return current.filter(function (p) { return p.Status === status; })[0]; };
+                        if (has('Active')) { return; }
+                        if (has('Restart')) { restart(); return; }
+                        var off = has('Disabled');
+                        if (off) {
+                            show(plugin + ' is meant to run together with Tabs and Menus, which is turned off.', 'Turn on Tabs and Menus', function () {
+                                return post('Plugins/' + off.Id + '/' + off.Version + '/Enable').then(restart);
+                            });
+                        } else if (mine.length) {
+                            show('Custom Tabs is now called Tabs and Menus, and ' + plugin + ' is meant to run together with it. Your tabs, images and settings are kept.',
+                                'Replace Custom Tabs with Tabs and Menus', install);
+                        } else {
+                            show(plugin + ' is meant to run together with Tabs and Menus, which edits Jellyfin\'s tabs and menus and keeps the pages of these plugins together in the Dashboard\'s menu. '
+                                + plugin + ' keeps working until you install it.', 'Install Tabs and Menus', install);
+                        }
+                    }).catch(function (error) { console.warn('Could not check for Tabs and Menus', error); });
+                });
+            })();
+            </script>
+            <style>
+                #SeerrRequestRulesPage { --srr-green: #096b48; --srr-line: #0c8a5d; }
+                #SeerrRequestRulesPage .srr-tabs { display: flex; gap: .2em; margin: 0 0 1.4em; border-bottom: 1px solid rgba(128,128,128,.3); overflow-x: auto; scrollbar-width: none; }
+                #SeerrRequestRulesPage .srr-tabs button { flex: none; margin: 0 0 -1px; padding: .75em .95em; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0; box-shadow: none; color: inherit; font: inherit; opacity: .75; cursor: pointer; }
+                #SeerrRequestRulesPage .srr-tabs button:hover, #SeerrRequestRulesPage .srr-tabs button:focus-visible { opacity: 1; background: rgba(128,128,128,.12); }
+                #SeerrRequestRulesPage .srr-tabs button[aria-selected="true"] { opacity: 1; border-bottom-color: var(--srr-line); font-weight: 600; }
+                #SeerrRequestRulesPage button.emby-button { border-radius: 2rem; }
+                #SeerrRequestRulesPage .srr-main { background: var(--srr-green); color: #fff; }
+                #SeerrRequestRulesPage .srr-card { margin: 0 0 1.2em; padding: 1.2em 1.4em 1.3em; background: rgba(128,128,128,.09); border: 1px solid rgba(128,128,128,.18); border-radius: 1.2rem; }
+                #SeerrRequestRulesPage .srr-card h2 { margin: 0 0 .75em; font-size: 1.15em; font-weight: 600; }
+                #SeerrRequestRulesPage .srr-card h2:has(+ .srr-lead) { margin-bottom: .25em; }
+                #SeerrRequestRulesPage .srr-lead { margin: 0 0 1.1em; color: color-mix(in srgb, currentColor 75%, transparent); font-size: .93em; line-height: 1.5; }
+                #SeerrRequestRulesPage .srr-card .fieldDescription { padding: 0; margin: .3em 0 0; font-size: .88em; line-height: 1.45; color: color-mix(in srgb, currentColor 75%, transparent); }
+                #SeerrRequestRulesPage .srr-card .inputContainer, #SeerrRequestRulesPage .srr-card .selectContainer { margin: 0 0 1.1em; }
+                #SeerrRequestRulesPage .srr-card .inputContainer { max-width: 22em; }
+                #SeerrRequestRulesPage .srr-card .checkboxContainer { margin: 0; }
+                #SeerrRequestRulesPage .srr-opt { margin: 0 0 1em; }
+                #SeerrRequestRulesPage .srr-opt .fieldDescription, #SeerrRequestRulesPage .srr-opt .srr-state { margin-left: 2.75em; }
+                #SeerrRequestRulesPage .srr-state { display: flex; flex-wrap: wrap; align-items: center; gap: .5em 1em; margin-top: .6em; font-size: .93em; line-height: 1.45; }
+                #SeerrRequestRulesPage .srr-state button { margin: 0; }
+                #SeerrRequestRulesPage .srr-card > :last-child { margin-bottom: 0; }
+                #SeerrRequestRulesPage .srr-attention { margin: 0 0 1.2em; padding: .9em 1.2em; border: 1px solid #b58900; border-radius: 1.2rem; background: rgba(181,137,0,.12); }
+                #SeerrRequestRulesPage .srr-attention ul { margin: .4em 0 0; padding-left: 1.2em; line-height: 1.7; }
+                #SeerrRequestRulesPage .srr-attention button { display: inline; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+                /* Jellyfin hides overflow here, which would stop the save bar from sticking. */
+                #SeerrRequestRulesPage > [data-role=content] { overflow: visible; }
+                #SeerrRequestRulesPage #SaveRow { position: sticky; bottom: 0; z-index: 900; display: flex; align-items: center; gap: 1em; padding: .8em 0; background: #101010; border-top: 1px solid rgba(128,128,128,.25); }
+                #SeerrRequestRulesPage #SaveRow button { margin: 0; min-width: 9em; justify-content: center; }
+                #SeerrRequestRulesPage #Dirty { color: #e0b040; font-size: .92em; }
+                #SeerrRequestRulesPage .srr-more { display: none; }
+                #SeerrRequestRulesPage .srr-info { position: relative; display: inline-flex; align-items: center; vertical-align: middle; margin-left: .35em; cursor: help; opacity: .7; font-size: 1rem; line-height: 1; font-weight: normal; }
+                #SeerrRequestRulesPage .srr-info:hover, #SeerrRequestRulesPage .srr-info:focus-within, #SeerrRequestRulesPage .srr-info.open { opacity: 1; }
+                #SeerrRequestRulesPage .srr-info:focus-visible { outline: 2px solid var(--srr-line); outline-offset: 2px; border-radius: 50%; }
+                #SeerrRequestRulesPage .srr-info > .material-icons { font-size: 1.15em; }
+                /* Jellyfin gives every checkbox row its own layer, so the next row would draw over an open popup. */
+                #SeerrRequestRulesPage .checkboxContainer:has(.srr-info:hover, .srr-info:focus-within, .srr-info.open) { z-index: 1001; }
+                #SeerrRequestRulesPage .srr-popup { display: none; position: absolute; left: -.5em; top: calc(100% + 6px); z-index: 1000; width: max-content; max-width: min(30em, 85vw); box-sizing: border-box; padding: .7em .9em; background: #202020; color: #eee; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.5); font-size: .85rem; line-height: 1.45; text-align: left; white-space: normal; cursor: auto; }
+                #SeerrRequestRulesPage .srr-info:hover > .srr-popup, #SeerrRequestRulesPage .srr-info:focus-within > .srr-popup, #SeerrRequestRulesPage .srr-info.open > .srr-popup { display: block; }
+                #SeerrRequestRulesPage [hidden] { display: none !important; }
+                @media (max-width: 700px) { #SeerrRequestRulesPage .srr-card { padding: 1em; } }
+            
+                #SeerrRequestRulesPage .srr-card h2 + .inputContainer { margin-top: 0; }
+                #SeerrRequestRulesPage .srr-pair { display: flex; flex-wrap: wrap; gap: 0 1.5em; }
+                #SeerrRequestRulesPage .srr-pair .inputContainer { flex: 1 1 12em; }
+                #SeerrRequestRulesPage .srr-sub { margin: .8em 0 0 2.75em; }
+                #SeerrRequestRulesPage .srr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6em 1em; }
+                #SeerrRequestRulesPage .srr-actions button { margin: 0; }
+                #SeerrRequestRulesPage .srr-scroll { overflow-x: auto; }
+                #SeerrRequestRulesPage table { width: 100%; border-collapse: collapse; }
+                #SeerrRequestRulesPage th, #SeerrRequestRulesPage td { text-align: left; padding: .55em .5em; border-bottom: 1px solid rgba(128,128,128,.2); vertical-align: middle; }
+                #SeerrRequestRulesPage th { font-weight: 500; opacity: .75; font-size: .9em; }
+                #SeerrRequestRulesPage td input[type=checkbox] { width: 1.2em; height: 1.2em; margin: 0; accent-color: var(--srr-line); }
+                #SeerrRequestRulesPage textarea { width: 100%; max-width: 30em; box-sizing: border-box; min-height: 6em; padding: .55em .6em; background: #292929; color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: .6rem; font: inherit; }
+                #SeerrRequestRulesPage .srr-pill { display: inline-block; padding: .05em .65em; border-radius: 1em; font-size: .85em; background: #555; color: #fff; white-space: nowrap; }
+                #SeerrRequestRulesPage .srr-pill.good { background: var(--srr-green); }
+                #SeerrRequestRulesPage .srr-pill.bad { background: #a33; }
+                #SeerrRequestRulesPage .srr-pill.wait { background: #b58900; color: #000; }
+                #SeerrRequestRulesPage #Log td { vertical-align: top; }
+                #SeerrRequestRulesPage #Log .fieldDescription { overflow-wrap: anywhere; }
+                #SeerrRequestRulesPage #Log td:first-child { white-space: nowrap; }
+                @media (max-width: 700px) {
+                    #SeerrRequestRulesPage #Log thead { display: none; }
+                    #SeerrRequestRulesPage #Log tr { display: block; padding: .6em 0; border-bottom: 1px solid rgba(128,128,128,.2); }
+                    #SeerrRequestRulesPage #Log td { display: block; padding: .1em 0; border: 0; }
+                }
+            </style>
+
+            <p class="fieldDescription" style="margin-top:0">Keeps show requests in Seerr to one season at a time. People can have the next season once they've watched enough of the last one, and it can be requested for them.</p>
+
+            <div class="srr-attention" id="Attention" role="status" hidden>
+                <strong>Needs your attention</strong>
+                <ul id="AttentionList"></ul>
+            </div>
+            <p class="srr-lead" id="Now" role="status" hidden></p>
+
+            <div class="srr-tabs" id="Tabs" role="tablist">
+                <button type="button" role="tab" id="TabGeneral" aria-controls="PanelGeneral" aria-selected="true">General</button>
+                <button type="button" role="tab" id="TabRules" aria-controls="PanelRules" aria-selected="false" tabindex="-1">Season rules</button>
+                <button type="button" role="tab" id="TabNext" aria-controls="PanelNext" aria-selected="false" tabindex="-1">Next season</button>
+                <button type="button" role="tab" id="TabLimits" aria-controls="PanelLimits" aria-selected="false" tabindex="-1">Request limits</button>
+                <button type="button" role="tab" id="TabPeople" aria-controls="PanelPeople" aria-selected="false" tabindex="-1">People and shows</button>
+                <button type="button" role="tab" id="TabActivity" aria-controls="PanelActivity" aria-selected="false" tabindex="-1">Activity</button>
+            </div>
+
+            <form id="RulesForm" novalidate>
+                <div id="PanelGeneral" role="tabpanel" aria-labelledby="TabGeneral">
+                    <section class="srr-card">
+                        <h2>What it does now</h2>
+                        <div class="selectContainer" id="ModeRow">
+                            <label class="selectLabel" for="Mode">Rules</label>
+                            <select is="emby-select" id="Mode" class="emby-select-withcolor emby-select">
+                                <option value="off">Off</option>
+                                <option value="preview">Preview: only list what would happen</option>
+                                <option value="on">On</option>
+                            </select>
+                            <div class="fieldDescription" id="ModeText"></div>
+                            <div class="srr-more"><b>Preview</b> changes nothing in Seerr. The Activity tab lists what would have been done.<br><br>Use Preview while another tool still trims or approves requests, so that they don't work against each other.</div>
+                        </div>
+                        <div class="inputContainer" id="CheckSecondsRow">
+                            <label class="inputLabel" for="CheckSeconds">Look for new requests every (seconds)</label>
+                            <input is="emby-input" id="CheckSeconds" type="number" min="10" max="3600" step="1">
+                        </div>
+                    </section>
+                    <section class="srr-card">
+                        <h2>Seerr</h2>
+                        <div class="selectContainer" id="SeerrSourcePluginIdRow">
+                            <label class="selectLabel" for="SeerrSourcePluginId">Seerr details from</label>
+                            <select is="emby-select" id="SeerrSourcePluginId" class="emby-select-withcolor emby-select">
+                                <option value="">Type them below</option>
+                            </select>
+                            <div class="fieldDescription" id="SeerrSourcePluginIdText">Uses the address and API key another plugin already has. The key is read on the server and never shown here.</div>
+                        </div>
+                        <div id="Typed">
+                        <div class="inputContainer">
+                            <label class="inputLabel" for="SeerrUrl">Seerr address</label>
+                            <input is="emby-input" id="SeerrUrl" type="text" autocomplete="off">
+                            <div class="fieldDescription">One the Jellyfin server can reach, such as http://seerr:5055.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel" for="SeerrApiKey">Seerr API key</label>
+                            <input is="emby-input" id="SeerrApiKey" type="password" autocomplete="off">
+                            <div class="fieldDescription">In Seerr: Settings, General, API Key. It stays on the server.</div>
+                        </div>
+                        </div>
+                        <div class="srr-actions"><button is="emby-button" type="button" id="Test" class="raised emby-button">Test connection</button><span id="TestResult" role="status"></span></div>
+                    </section>
+                </div>
+
+                <div id="PanelRules" role="tabpanel" aria-labelledby="TabRules" hidden>
+                    <section class="srr-card">
+                        <h2>Several seasons at once</h2>
+                        <div class="srr-opt" id="TrimSeasonsRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="TrimSeasons" type="checkbox"><span>Cut requests down to the first seasons</span></label>
+                            <div class="fieldDescription">A request for a whole show becomes one for its first season. The rest can be requested later.</div>
+                            <div class="srr-more">The lowest seasons in the request stay. Specials are left out when a request is cut.</div>
+                        </div>
+                        <div class="inputContainer" id="SeasonsPerRequestRow">
+                            <label class="inputLabel" for="SeasonsPerRequest">Seasons that stay</label>
+                            <input is="emby-input" id="SeasonsPerRequest" type="number" min="1" max="100" step="1">
+                        </div>
+                    </section>
+                    <section class="srr-card">
+                        <h2>Later seasons</h2>
+                        <div class="srr-opt" id="WatchedRuleRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="WatchedRule" type="checkbox"><span>Decline a later season until the earlier one is watched</span></label>
+                            <div class="fieldDescription">Only for people who requested an earlier season of the same show themselves.</div>
+                            <div class="srr-more">It looks at the latest earlier season they requested. If that season isn't in the library yet, the new request is declined too. If it was there and has been removed, the request passes.<br><br>They can request it again once they've watched enough.</div>
+                        </div>
+                        <div class="inputContainer" id="WatchPercentRow">
+                            <label class="inputLabel" for="WatchPercent">How much of a season has to be watched (percent)</label>
+                            <input is="emby-input" id="WatchPercent" type="number" min="1" max="100" step="1">
+                            <div class="fieldDescription"><span id="WatchExample"></span></div>
+                            <div class="srr-more">Reached when they've watched this many episodes of the season, or when they're this far into it, even if they skipped some.<br><br>Also used on the Next season tab. There, only episodes watched to the end count.</div>
+                        </div>
+                    </section>
+                    <section class="srr-card">
+                        <h2>Approving</h2>
+                        <div class="selectContainer" id="ApproveRow">
+                            <label class="selectLabel" for="Approve">Approve requests that pass the rules</label>
+                            <select is="emby-select" id="Approve" class="emby-select-withcolor emby-select">
+                                <option value="had">For people who had auto-approve for shows in Seerr</option>
+                                <option value="all">For everyone</option>
+                                <option value="none">No, I approve them myself</option>
+                            </select>
+                            <div class="fieldDescription" id="ApproveText"></div>
+                            <div class="srr-more">Only show requests. Movies are never touched.</div>
+                        </div>
+                        <div class="srr-opt" id="Approve4kRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="Approve4k" type="checkbox"><span>4K requests too</span></label>
+                        </div>
+                        <div class="srr-opt" id="ManageAutoApproveRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="ManageAutoApprove" type="checkbox"><span>Turn off auto-approve for shows in Seerr</span></label>
+                            <div class="fieldDescription"><span id="ManageText"></span></div>
+                            <div class="srr-more">Seerr can't change a request that is already approved, so people with auto-approve would get past the rules.<br><br>Only the permission for shows is taken away, movies stay the same. It's also turned off for new people. Everyone gets it back when you turn the rules or this setting off, or uninstall the plugin.<br><br>Administrators and people who manage requests are always approved by Seerr, so the rules can't apply to them.</div>
+                        </div>
+                    </section>
+                    <section class="srr-card">
+                        <h2>Failed requests</h2>
+                        <div class="srr-opt" id="RetryFailedRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="RetryFailed" type="checkbox"><span>Send failed requests again</span></label>
+                            <div class="fieldDescription">For example when Sonarr didn't answer. The time between tries gets longer, up to 15 minutes.</div>
+                        </div>
+                        <div class="inputContainer" id="RetryMinutesRow">
+                            <label class="inputLabel" for="RetryMinutes">Keep trying for (minutes)</label>
+                            <input is="emby-input" id="RetryMinutes" type="number" min="1" max="10080" step="1">
+                        </div>
+                    </section>
+                </div>
+
+                <div id="PanelNext" role="tabpanel" aria-labelledby="TabNext" hidden>
+                    <section class="srr-card">
+                        <h2>Request the next season</h2>
+                        <div class="srr-opt" id="AutoRequestRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="AutoRequest" type="checkbox"><span>Request the next season automatically</span></label>
+                            <div class="fieldDescription"><span id="NextText"></span></div>
+                            <div class="srr-more">Requested in Seerr in that person's name, so their own permissions and request limit count. If their limit is used up, it's requested as soon as there is room again.<br><br>Only real watching counts, not marking episodes as played. A season that hasn't started yet is requested on its first day. One that you remove or decline isn't requested again for that person.</div>
+                        </div>
+                        <p class="fieldDescription" id="EnhancedText" hidden></p>
+                    </section>
+                </div>
+
+                <div id="PanelLimits" role="tabpanel" aria-labelledby="TabLimits" hidden>
+                    <section class="srr-card">
+                        <h2>Default request limits in Seerr</h2>
+                        <p class="srr-lead">For everyone who has no limit of their own in Seerr. Saving changes them in Seerr right away, also in Preview.</p>
+                        <div id="LimitsForm">
+                        <div class="srr-pair">
+                        <div class="inputContainer" id="MovieLimitRow">
+                            <label class="inputLabel" for="MovieLimit">Movies</label>
+                            <input is="emby-input" id="MovieLimit" type="number" min="0" max="10000" step="1">
+                        </div>
+                        <div class="inputContainer" id="MovieDaysRow">
+                            <label class="inputLabel" for="MovieDays">Per (days)</label>
+                            <input is="emby-input" id="MovieDays" type="number" min="0" max="3650" step="1">
+                        </div>
+                        </div>
+                        <div class="srr-pair">
+                        <div class="inputContainer" id="TvLimitRow">
+                            <label class="inputLabel" for="TvLimit">Seasons of shows</label>
+                            <input is="emby-input" id="TvLimit" type="number" min="0" max="10000" step="1">
+                        </div>
+                        <div class="inputContainer" id="TvDaysRow">
+                            <label class="inputLabel" for="TvDays">Per (days)</label>
+                            <input is="emby-input" id="TvDays" type="number" min="0" max="3650" step="1">
+                        </div>
+                        </div>
+                        <div class="fieldDescription">0 movies or seasons means no limit. 0 days means the limit never resets.</div>
+                        </div>
+                        <div class="srr-state" id="BeforeRow" hidden><span id="Before"></span><button is="emby-button" type="button" id="PutBack" class="raised emby-button">Put back</button></div>
+                        <p class="fieldDescription" id="LimitsError" role="status" hidden></p>
+                    </section>
+                </div>
+
+                <div id="PanelPeople" role="tabpanel" aria-labelledby="TabPeople" hidden>
+                    <section class="srr-card">
+                        <h2>People</h2>
+                        <p class="srr-lead">Untick someone to leave them alone.</p>
+                        <div class="srr-scroll"><table id="People"><thead><tr><th>Name</th><th>Season rules</th><th id="NextHead">Next season</th></tr></thead><tbody></tbody></table></div>
+                        <p class="fieldDescription" id="NoPeople">People show up here once Seerr is connected.</p>
+                    </section>
+                    <section class="srr-card">
+                        <h2>Shows to leave alone</h2>
+                        <div>
+                            <label class="inputLabel" for="SkipTitles" style="display:block">Titles, one per line</label>
+                            <textarea id="SkipTitles" spellcheck="false"></textarea>
+                            <div class="fieldDescription">Part of a title is enough. Their requests wait for you, and no next season is requested.</div>
+                        </div>
+                    </section>
+                </div>
+
+                <div id="PanelActivity" role="tabpanel" aria-labelledby="TabActivity" hidden>
+                    <section class="srr-card">
+                        <h2>Activity</h2>
+                        <div class="srr-actions"><button is="emby-button" type="button" id="Check" class="raised emby-button">Check now</button><button is="emby-button" type="button" id="Clear" class="raised emby-button">Clear list</button><span id="LastCheck" role="status"></span></div>
+                        <div class="srr-scroll" style="margin-top:1em"><table id="Log"><thead><tr><th>When</th><th>What</th><th>Show</th><th>Person</th></tr></thead><tbody></tbody></table></div>
+                        <p class="fieldDescription" id="NoLog">Nothing yet.</p>
+                    </section>
+                </div>
+
+                <div id="SaveRow">
+                    <button is="emby-button" type="submit" class="raised button-submit emby-button srr-main"><span>Save</span></button>
+                    <span id="Dirty" role="status" hidden>You have unsaved changes</span>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            'use strict';
+            var ID = '33090544-56ef-4e97-a06f-ade6e0970494';
+            var page = document.querySelector('#SeerrRequestRulesPage');
+            var timer = null;
+            function $(id) { return page.querySelector('#' + id); }
+            function call(method, path, body) {
+                var request = { type: method, url: ApiClient.getUrl('SeerrRequestRules/' + path) };
+                if (method !== 'DELETE') request.dataType = 'json';
+                if (body) { request.contentType = 'application/json'; request.data = JSON.stringify(body); }
+                return ApiClient.ajax(request);
+            }
+
+            // --- tabs ---
+
+            var tabs = Array.prototype.slice.call(page.querySelectorAll('#Tabs button'));
+            function openTab(tab) {
+                tabs.forEach(function (t) {
+                    var on = t === tab;
+                    t.setAttribute('aria-selected', String(on));
+                    t.tabIndex = on ? 0 : -1;
+                    $(t.getAttribute('aria-controls')).hidden = !on;
+                });
+                tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }
+            tabs.forEach(function (tab, i) {
+                tab.addEventListener('click', function () { openTab(tab); });
+                tab.addEventListener('keydown', function (e) {
+                    var step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+                    if (!step) return;
+                    e.preventDefault();
+                    // Jellyfin's own arrow-key navigation would move the focus once more.
+                    e.stopPropagation();
+                    var next = tabs[(i + step + tabs.length) % tabs.length];
+                    openTab(next);
+                    next.focus();
+                });
+            });
+
+            // --- longer explanations: each .srr-more moves into a popup behind an (i) next to its setting's name ---
+
+            Array.prototype.forEach.call(page.querySelectorAll('.srr-more'), function (more, i) {
+                var name = more.parentElement.querySelector('.checkboxContainer > span, .selectLabel, .inputLabel');
+                var info = document.createElement('span');
+                info.className = 'srr-info';
+                info.tabIndex = 0;
+                info.setAttribute('role', 'button');
+                info.setAttribute('aria-label', 'More about this setting');
+                info.setAttribute('aria-expanded', 'false');
+                info.setAttribute('aria-describedby', 'srr-popup' + i);
+                info.innerHTML = '<span class="material-icons info" aria-hidden="true"></span>';
+                more.className = 'srr-popup';
+                more.id = 'srr-popup' + i;
+                more.setAttribute('role', 'tooltip');
+                info.appendChild(more);
+                name.appendChild(info);
+            });
+            function openInfo(info) {
+                Array.prototype.forEach.call(page.querySelectorAll('.srr-info'), function (o) {
+                    var open = o === info && !o.classList.contains('open');
+                    o.classList.toggle('open', open);
+                    o.setAttribute('aria-expanded', String(open));
+                });
+            }
+            // Hovering or focusing shows one; a tap keeps it open until a tap elsewhere or Escape.
+            page.addEventListener('click', function (e) {
+                var info = e.target.closest('.srr-info');
+                if (info) e.preventDefault(); // it's inside the label, which would tick the box
+                if (!e.target.closest('.srr-popup')) openInfo(info);
+            }, true);
+            page.addEventListener('keydown', function (e) {
+                var info = e.target.closest('.srr-info');
+                if (e.key === 'Escape') { openInfo(null); if (info) info.blur(); }
+                else if (info && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openInfo(info); }
+            });
+            // Keep a popup inside the window: move it left by however much it sticks out.
+            ['mouseover', 'focusin', 'click'].forEach(function (n) {
+                page.addEventListener(n, function (e) {
+                    var info = e.target.closest('.srr-info');
+                    if (!info) return;
+                    var popup = info.querySelector('.srr-popup');
+                    popup.style.marginLeft = '';
+                    var over = popup.getBoundingClientRect().right - (document.documentElement.clientWidth - 12);
+                    if (over > 0) popup.style.marginLeft = -over + 'px';
+                });
+            });
+
+            // --- state ---
+
+            var boxes = ['TrimSeasons', 'WatchedRule', 'Approve4k', 'ManageAutoApprove', 'RetryFailed', 'AutoRequest'];
+            var texts = ['Mode', 'Approve', 'SkipTitles', 'SeerrUrl', 'SeerrApiKey'];
+            var numbers = { CheckSeconds: 30, SeasonsPerRequest: 1, WatchPercent: 50, RetryMinutes: 120 };
+            var limitFields = ['MovieLimit', 'MovieDays', 'TvLimit', 'TvDays'];
+            var status = null;
+            var saved = null;      // the settings as they were read
+            var limits = null;     // Seerr's limits as they were read, or null while they aren't known
+            var exempt = [], noNext = [];
+
+            function setDirty(on) { $('Dirty').hidden = !on; }
+            function whole(id, otherwise) {
+                var n = parseInt($(id).value, 10);
+                return $(id).value = Math.min(+$(id).max, Math.max(+$(id).min, isNaN(n) ? otherwise : n));
+            }
+            function count(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+            // Settings that do nothing with the others as they are now are left out. What they are set to is kept.
+            function showRows() {
+                var percent = Math.min(100, Math.max(1, parseInt($('WatchPercent').value, 10) || 50));
+                var rules = $('TrimSeasons').checked || $('WatchedRule').checked;
+                $('ModeText').textContent = { off: 'Requests are left alone.', preview: 'Nothing is changed. The Activity tab lists what would be done.', on: 'Requests are changed as set on the other tabs.' }[$('Mode').value];
+                $('Typed').hidden = !!$('SeerrSourcePluginId').value;
+                $('SeasonsPerRequestRow').hidden = !$('TrimSeasons').checked;
+                $('WatchPercentRow').hidden = !$('WatchedRule').checked && !$('AutoRequest').checked;
+                $('WatchExample').textContent = 'In a season of 10 episodes, that is ' + count(Math.ceil(percent / 10), 'episode', 'episodes') + '.';
+                $('NextText').textContent = 'Once someone has watched ' + percent + '% of a season. You set how much on the Season rules tab.';
+                $('Approve4kRow').hidden = $('Approve').value !== 'all';
+                $('ManageAutoApproveRow').hidden = !rules;
+                $('ApproveText').textContent = $('Approve').value === 'had' ? 'Everyone else\'s requests wait for you, as before.' : $('Approve').value === 'all' ? 'Also for people whose requests you had to approve yourself until now.' : 'They wait in Seerr.';
+                $('RetryMinutesRow').hidden = !$('RetryFailed').checked;
+                $('NextHead').hidden = !$('AutoRequest').checked;
+                Array.prototype.forEach.call(page.querySelectorAll('#People td.srr-next'), function (td) { td.hidden = !$('AutoRequest').checked; });
+                if (!status) return;
+                var would = status.people.filter(function (p) { return p.autoApprove && exempt.indexOf(p.id) < 0; }).length;
+                $('ManageText').textContent = status.changed ? 'Off now for ' + count(status.changed, 'person', 'people') + '. They get it back when the rules are turned off.'
+                    : would ? count(would, 'person has', 'people have') + ' it now. They would get past the rules.'
+                    : status.newPeopleHave ? 'New people get it now. They would get past the rules.'
+                    : status.people.length ? 'Nobody the rules apply to has it now.' : '';
+                $('EnhancedText').hidden = !status.enhanced;
+                $('EnhancedText').textContent = status.enhanced === 'on' ? 'Jellyfin Enhanced requests next seasons now. That is turned off there while this is on, and turned back on afterwards.'
+                    : 'Jellyfin Enhanced can do this too. It\'s off there, so nothing is requested twice.';
+            }
+
+            function showAttention() {
+                var list = [];
+                var c = saved;
+                if (!status.ready) list.push(['Choose where Seerr\'s address and API key come from.', 'TabGeneral']);
+                else if (status.error) list.push([status.error, 'TabGeneral']);
+                if (status.ready && c.Mode === 'on' && !c.ManageAutoApprove && (c.TrimSeasons || c.WatchedRule)) {
+                    var past = status.people.filter(function (p) { return p.autoApprove && c.ExemptUsers.indexOf(p.id) < 0; }).length;
+                    if (past) list.push([count(past, 'person has', 'people have') + ' auto-approve for shows in Seerr and get past the rules.', 'TabRules']);
+                }
+                if (c.Mode === 'on' && c.Approve === 'none' && status.changed) list.push([count(status.changed, 'person', 'people') + ' had auto-approve for shows. Their requests now wait for you.', 'TabRules']);
+                $('AttentionList').replaceChildren.apply($('AttentionList'), list.map(function (item) {
+                    var li = document.createElement('li');
+                    var to = li.appendChild(document.createElement('button'));
+                    to.type = 'button';
+                    to.textContent = item[0];
+                    to.addEventListener('click', function () { openTab($(item[1])); });
+                    return li;
+                }));
+                $('Attention').hidden = !list.length;
+                $('Now').hidden = false;
+                $('Now').textContent = c.Mode === 'on' ? 'The rules are on.' : c.Mode === 'off' ? 'The rules are off.' : 'Preview: nothing is changed in Seerr.';
+                $('LastCheck').textContent = status.lastCheck ? 'Last check: ' + new Date(status.lastCheck).toLocaleTimeString() : '';
+            }
+
+            // Names and titles come from other people, so they are only ever set as text.
+            function cell(row, text) { var td = row.insertCell(); td.textContent = text || ''; return td; }
+
+            function showPeople() {
+                var body = $('People').tBodies[0];
+                body.replaceChildren();
+                status.people.forEach(function (p) {
+                    var row = body.insertRow();
+                    cell(row, p.name);
+                    [[exempt, 'Season rules'], [noNext, 'Next season']].forEach(function (what, i) {
+                        var td = row.insertCell();
+                        if (i) td.className = 'srr-next';
+                        var why = i ? (p.linked ? '' : 'No Jellyfin account') : p.admin ? 'Administrator' : p.manager ? 'Manages requests' : '';
+                        if (why) { td.textContent = why; td.style.opacity = .7; return; }
+                        var box = document.createElement('input');
+                        box.type = 'checkbox';
+                        box.checked = what[0].indexOf(p.id) < 0;
+                        box.setAttribute('aria-label', what[1] + ': ' + p.name);
+                        box.addEventListener('change', function () {
+                            var at = what[0].indexOf(p.id);
+                            if (box.checked && at >= 0) what[0].splice(at, 1);
+                            if (!box.checked && at < 0) what[0].push(p.id);
+                        });
+                        td.appendChild(box);
+                    });
+                });
+                $('People').hidden = !status.people.length;
+                $('NoPeople').hidden = !!status.people.length;
+            }
+
+            var kinds = {
+                trimmed: ['Cut', 'Would cut', 'good'], declined: ['Declined', 'Would decline', 'bad'], approved: ['Approved', 'Would approve', 'good'],
+                requested: ['Requested', 'Would request', 'good'], retried: ['Sent again', 'Would send again', 'wait'], waiting: ['Waiting', 'Waiting', 'wait'],
+                settings: ['Settings', 'Settings', ''], failed: ['Failed', 'Failed', 'bad']
+            };
+            function loadActivity() {
+                return call('GET', 'Activity').then(function (lines) {
+                    var body = $('Log').tBodies[0];
+                    body.replaceChildren();
+                    lines.forEach(function (l) {
+                        var kind = kinds[l.Kind] || [l.Kind, l.Kind, ''];
+                        var row = body.insertRow();
+                        cell(row, new Date(l.Utc).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }));
+                        var pill = cell(row).appendChild(document.createElement('span'));
+                        pill.className = 'srr-pill ' + (l.Preview ? '' : kind[2]);
+                        pill.textContent = kind[l.Preview ? 1 : 0];
+                        var show = cell(row, l.Title);
+                        var detail = show.appendChild(document.createElement('div'));
+                        detail.className = 'fieldDescription';
+                        detail.textContent = l.Detail || '';
+                        cell(row, l.User);
+                    });
+                    $('Log').hidden = !lines.length;
+                    $('NoLog').hidden = !!lines.length;
+                });
+            }
+
+            // Leaves unsaved ticks in the list of people alone.
+            function refresh() {
+                clearTimeout(timer);
+                if (!page.isConnected) return Promise.resolve();
+                return call('GET', 'Status').then(function (s) {
+                    var first = !status || String(status.people.map(function (p) { return p.id; })) !== String(s.people.map(function (p) { return p.id; }));
+                    status = s;
+                    showAttention();
+                    if (first) showPeople();
+                    showRows();
+                    return loadActivity();
+                }).catch(function () { }).then(function () { timer = setTimeout(refresh, 10000); });
+            }
+
+            function loadLimits() {
+                limits = null;
+                return call('GET', 'Limits').then(function (r) {
+                    $('LimitsForm').hidden = !r.ok;
+                    $('LimitsError').hidden = !!r.ok;
+                    $('BeforeRow').hidden = !r.before;
+                    if (!r.ok) { $('LimitsError').textContent = r.error; return; }
+                    limits = r.now;
+                    fillLimits(r.now);
+                    $('Before').textContent = 'Before you changed them here: ' + r.beforeText;
+                    $('PutBack').onclick = function () { fillLimits(r.before); setDirty(true); };
+                });
+            }
+            function fillLimits(q) {
+                [q.Movie.Limit, q.Movie.Days, q.Tv.Limit, q.Tv.Days].forEach(function (n, i) { $(limitFields[i]).value = n; });
+            }
+            function saveLimits() {
+                if (!limits) return Promise.resolve();
+                var n = limitFields.map(function (id) { return whole(id, 0); });
+                var now = { Movie: { Limit: n[0], Days: n[1] }, Tv: { Limit: n[2], Days: n[3] } };
+                if (JSON.stringify(now) === JSON.stringify(limits)) return Promise.resolve();
+                return call('POST', 'Limits', now).then(function (r) {
+                    if (!r.ok) throw new Error('The request limits weren\'t changed. ' + r.error);
+                });
+            }
+
+            function load() {
+                Dashboard.showLoadingMsg();
+                return Promise.all([ApiClient.getPluginConfiguration(ID), call('GET', 'Sources').catch(function () { return []; })]).then(function (r) {
+                    var c = saved = r[0];
+                    var select = $('SeerrSourcePluginId');
+                    while (select.options.length > 1) select.remove(1);
+                    r[1].forEach(function (s) { select.add(new Option(s.name + ' (' + s.url + ')', s.id)); });
+                    // One that is chosen but gone now stays visible, or saving would change it unnoticed.
+                    if (c.SeerrSourcePluginId && !r[1].some(function (s) { return s.id === c.SeerrSourcePluginId; })) select.add(new Option('A plugin that is no longer there', c.SeerrSourcePluginId));
+                    select.value = c.SeerrSourcePluginId || '';
+                    boxes.forEach(function (k) { $(k).checked = c[k]; });
+                    texts.forEach(function (k) { $(k).value = c[k] || ''; });
+                    Object.keys(numbers).forEach(function (k) { $(k).value = c[k]; });
+                    exempt = c.ExemptUsers = c.ExemptUsers || [];
+                    noNext = c.NoAutoRequestUsers = c.NoAutoRequestUsers || [];
+                    exempt = exempt.slice();
+                    noNext = noNext.slice();
+                    status = null;
+                    showRows();
+                    setDirty(false);
+                    return Promise.all([refresh(), loadLimits().catch(function () { })]);
+                }).then(Dashboard.hideLoadingMsg, Dashboard.hideLoadingMsg);
+            }
+            page.addEventListener('pageshow', load);
+            page.addEventListener('pagehide', function () { clearTimeout(timer); });
+
+            ['input', 'change'].forEach(function (n) {
+                $('RulesForm').addEventListener(n, function () { setDirty(true); showRows(); });
+            });
+
+            $('Test').addEventListener('click', function () {
+                $('TestResult').textContent = 'Testing...';
+                call('POST', 'Test', { SeerrUrl: $('SeerrUrl').value.trim(), SeerrApiKey: $('SeerrApiKey').value.trim(), SeerrSourcePluginId: $('SeerrSourcePluginId').value })
+                    .then(function (r) { $('TestResult').textContent = r.ok ? 'Connected to Seerr ' + r.version + '.' : r.error; },
+                        function () { $('TestResult').textContent = 'Jellyfin didn\'t answer. Try again.'; });
+            });
+            $('Check').addEventListener('click', function () {
+                $('Check').disabled = true;
+                $('LastCheck').textContent = 'Checking...';
+                call('POST', 'Check').catch(function () { }).then(function () { $('Check').disabled = false; return refresh(); });
+            });
+            $('Clear').addEventListener('click', function () { call('DELETE', 'Activity').then(loadActivity); });
+
+            $('RulesForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(ID).then(function (c) {
+                    boxes.forEach(function (k) { c[k] = $(k).checked; });
+                    texts.forEach(function (k) { c[k] = $(k).value.trim(); });
+                    Object.keys(numbers).forEach(function (k) { c[k] = whole(k, numbers[k]); });
+                    c.SeerrSourcePluginId = $('SeerrSourcePluginId').value;
+                    c.ExemptUsers = exempt;
+                    c.NoAutoRequestUsers = noNext;
+                    return ApiClient.updatePluginConfiguration(ID, c);
+                }).then(function (r) {
+                    return saveLimits().then(function () {
+                        Dashboard.processPluginConfigurationUpdateResult(r);
+                        return load();
+                    });
+                }).catch(function (error) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert(error instanceof Error ? error.message : 'The settings couldn\'t be saved. Try again.');
+                });
+                return false;
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

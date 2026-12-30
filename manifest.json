@@ -1,0 +1,11 @@
+[
+  {
+    "guid": "33090544-56ef-4e97-a06f-ade6e0970494",
+    "name": "Seerr Request Rules",
+    "description": "Rules for show requests in Seerr. A request for a whole show becomes one for its first season, a later season is declined until the person has watched enough of the one before, and the next season can be requested for them by itself. Also sends failed requests again and sets Seerr's default request limits. A preview shows what it would do before it changes anything.",
+    "overview": "Keep show requests in Seerr to one season at a time.",
+    "owner": "kylerobi",
+    "category": "General",
+    "versions": []
+  }
+]
