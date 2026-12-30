@@ -25,7 +25,7 @@ Dashboard → Seerr Request Rules.
 
 A season counts as watched far enough when someone has watched the chosen share of its episodes, or is that far into it, even if they skipped some. If the earlier season isn't in the library yet, the later one is declined; if it was there and has been removed, the request passes. They can ask again once they've watched enough.
 
-**Email people when a season is declined** (off by default) tells them which season was declined, how much of the earlier one they have to watch first, and how far they are. If several of their requests are declined at once, they get one email. [Email Hub](https://github.com/kylerobi/jellyfin-plugin-email-hub) sends it, with its mail server and look; the settings page offers to install that plugin when it's missing. The address comes from Password Reset, Account Requests or Seerr, in that order. If Seerr itself also emails people about declined requests, turn that off there, or they get two.
+**Email people when a season is declined** (off by default) tells them which season was declined, how much of the earlier one they have to watch first, and how far they are. When the next season is requested automatically, it says that this will be done on their behalf. If several of their requests are declined at once, they get one email. [Email Hub](https://github.com/kylerobi/jellyfin-plugin-email-hub) sends it, with its mail server and look; the settings page offers to install that plugin when it's missing. The address comes from Password Reset, Account Requests or Seerr, in that order. If Seerr itself also emails people about declined requests, turn that off there, or they get two.
 
 ### Next season
 

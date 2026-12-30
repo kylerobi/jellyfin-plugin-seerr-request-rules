@@ -89,7 +89,6 @@ public class DeclineMail(SeerrClient seerr, StateStore state, IApplicationPaths 
     private static string Text(Declined d, int percent)
     {
         var what = $"{char.ToLowerInvariant(d.What[0])}{d.What[1..]}";
-        var them = d.What.StartsWith("Seasons", StringComparison.Ordinal) ? "They're" : "It's";
         var text = $"Your request for {what} of <b>{WebUtility.HtmlEncode(d.Title)}</b> was declined for now, because you haven't watched enough of season {d.Earlier} yet.<br><br>";
         if (d.Progress is { Total: > 0 } p)
         {
@@ -101,7 +100,7 @@ public class DeclineMail(SeerrClient seerr, StateStore state, IApplicationPaths 
             text += $"Season {d.Earlier} isn't here yet. Once it is, watch at least {percent}% of it first.";
         }
 
-        return text + (d.ThenRequested ? $" {them} then requested for you automatically." : $" Then you can request {what} again.");
+        return text + (d.ThenRequested ? $"<br><br>Once you've watched enough, {what} will be requested on your behalf. You don't have to request it again." : $" Then you can request {what} again.");
     }
 
     private static void Ready()
