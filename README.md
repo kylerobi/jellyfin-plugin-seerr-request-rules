@@ -3,7 +3,7 @@
 Keeps show requests in [Seerr](https://github.com/seerr-team/seerr) to one season at a time, so nobody fills the server with ten seasons of a show they stop watching after two episodes.
 
 - **A request for a whole show becomes one for its first season.** You choose how many seasons may stay.
-- **Later seasons wait until the earlier one is watched.** Someone who asks for season 2 while season 1, which they requested themselves, is mostly unwatched gets it declined. How much has to be watched is up to you (half by default).
+- **Later seasons wait until the earlier one is watched.** Someone who asks for season 2 while season 1, which they requested themselves, is mostly unwatched gets it declined. How much has to be watched is up to you (half by default). A popup in Jellyfin tells them what to watch first, and if you like, they get the same by email.
 - **The next season can be requested by itself** as soon as someone reaches that point.
 - **Requests that pass are approved**, for everyone or only for people who had auto-approve in Seerr. Or leave the approving to you.
 - **Failed requests are sent again**, for example when Sonarr didn't answer.
@@ -24,6 +24,12 @@ Dashboard → Seerr Request Rules.
 ![Season rules tab](docs/screenshots/season-rules.png)
 
 A season counts as watched far enough when someone has watched the chosen share of its episodes, or is that far into it, even if they skipped some. If the earlier season isn't in the library yet, the later one is declined; if it was there and has been removed, the request passes. They can ask again once they've watched enough.
+
+**Show people a popup when a season is declined** (on by default) tells them which season was declined, how much of the earlier one they have to watch first, and how far they are. When the next season is requested automatically, it says that this will be done on their behalf. It shows right after they request something in Jellyfin's web client, or an app that uses it, with a plugin such as Jellyfin Enhanced or Network Pages. For requests made elsewhere, such as in Seerr itself, it shows the next time they open Jellyfin, for up to 7 days. It never covers a video that is playing.
+
+![The popup](docs/screenshots/popup.png)
+
+**Email people when a season is declined** (off by default) says the same by email. If several of their requests are declined at once, they get one email. [Email Hub](https://github.com/kylerobi/jellyfin-plugin-email-hub) sends it, with its mail server and look; the settings page offers to install that plugin when it's missing. The address comes from Password Reset, Account Requests or Seerr, in that order. If Seerr itself also emails people about declined requests, turn that off there, or they get two.
 
 ### Next season
 
@@ -62,6 +68,7 @@ Administrators, and people who may manage requests, are always approved by Seerr
 | --- | --- | --- |
 | [Seerr](https://github.com/seerr-team/seerr) | **Required** | The requests themselves |
 | [Jellyfin Enhanced](https://github.com/n00bcodr/Jellyfin-Enhanced) | Optional | Its automatic season requests are turned off while this plugin does that; can also supply Seerr's address and API key |
+| [Email Hub](https://github.com/kylerobi/jellyfin-plugin-email-hub) | Optional | Sends the email about a declined season |
 | [Seerr Quota](https://github.com/kylerobi/jellyfin-plugin-seerr-quota), [Account Requests](https://github.com/kylerobi/jellyfin-plugin-account-requests), [Password Reset](https://github.com/kylerobi/jellyfin-plugin-password-reset), [Email Hub](https://github.com/kylerobi/jellyfin-plugin-email-hub) | Optional | Can supply Seerr's address and API key |
 
 If another tool already trims or approves requests, keep this plugin in Preview until that tool is gone. Two of them would work against each other.
@@ -79,17 +86,19 @@ People are matched to Seerr by their Jellyfin account, so they have to be import
 
 ## Security
 
-- Everything under `SeerrRequestRules/` is for administrators only.
+- Everything under `SeerrRequestRules/` is for administrators only, except the popup: its script is public, and signed-in people can read and clear only the messages about their own requests.
+- What a popup says is kept with the person's Jellyfin id until they have seen it, or until 7 days have passed and another request is declined.
 - Seerr's API key stays on the Jellyfin server. The settings file and the plugin's own file are readable only by the account Jellyfin runs as. If you type the key in yourself, an administrator's settings page can show it; if it comes from another plugin, only the server reads it.
 - If Seerr's address redirects to another host or port, the key isn't sent on. The key is never written to the log.
 - Seerr has only one kind of API key, and it gives full control of Seerr. Use an `https://` address if Jellyfin reaches Seerr over a network you don't trust.
+- Email addresses are looked up when an email is sent, and never stored or logged by this plugin.
 - The Activity list keeps the last 500 lines (show, person, what was done). **Clear list** empties it.
 
 ## Compatibility
 
 Needs Jellyfin 12 and a Seerr server that Jellyfin can reach.
 
-Tested with Jellyfin 12.4.0 and Seerr 3.5.2, with made-up shows and a stand-in for Sonarr: cutting, approving and declining, people with and without auto-approve, administrators, 240 requests at once, limits that are used up, Sonarr and Seerr being down, restarts, and uninstalling. The settings page was tested at desktop and phone widths.
+Tested with Jellyfin 12.4.0 and Seerr 3.5.2, with made-up shows and a stand-in for Sonarr: cutting, approving and declining, people with and without auto-approve, administrators, 240 requests at once, limits that are used up, Sonarr and Seerr being down, restarts, and uninstalling. The popup was tested with Jellyfin Enhanced 12.20, Network Pages 1.0.0 and requests made in Seerr itself. The emails were tested with Email Hub and a test mail server. The settings page was tested at desktop and phone widths.
 
 Turning off Jellyfin Enhanced's season requests was tested with a stand-in that has the same settings, not with Jellyfin Enhanced itself. Jellyseerr was not tested.
 

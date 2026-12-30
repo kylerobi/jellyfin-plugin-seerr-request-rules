@@ -10,8 +10,12 @@ Jellyfin plugin (C#, `Jellyfin.Plugin.SeerrRequestRules/`) that keeps show reque
 - `StateStore` (`state.json`, mode 600) holds what was taken away and has to go back: permissions, new people's default, Jellyfin Enhanced's switch, the default limits from before. Everything is put back when the rules are off, in Preview, and in `OnUninstalling`. Never take something away without storing it first.
 - `NextSeason` reacts to real playback stops only, counts episodes watched to the end, requests in the person's name (`X-API-User`), and never requests a season twice for one person.
 - `OtherAutoRequest` turns off `AutoSeasonRequestEnabled` of Jellyfin Enhanced by reflection while `AutoRequest` is on. While that switch is on, a request also passes when only its threshold + 1 episodes are left, or its requests would be declined.
+- `DeclineMail` (setting `EmailDeclined`) tells people why a season was declined, one email per person and round, after the round and in the background: it must never hold up or stop the rules. It goes through Email Hub's `HubApi` by reflection (`EmailHubBridge.cs`, the same file as in Password Reset and Account Requests). Addresses are read from those two plugins' files or Seerr when sending, and never stored or logged. `Status.email` is `ready`, `setup` or `missing`; the page offers to install Email Hub when it's missing.
 - `SeerrSource` can take the address and key from another plugin's settings by reflection; the setting names must match.
 - The default mode is Preview, on purpose: another tool may still be changing requests.
+- The popup (`PopupDeclined`) uses the same text: `DeclineMail.Message` makes a `Notice`, which waits in the state until that person has seen it, or until the season is fine after all (`ForgetNotice`). `WebHooks` adds `Web/client.js`, which only watches for successful POSTs to a path with `/request` or `/requests`, never changes them, and then calls `POST Declined`; that runs a check at once (`Worker.RunSoonAsync`, at most one waiting). `DeclinedController` takes the person from the sign-in, never from a parameter.
+- After a start, the worker waits 20 seconds before its first round: wait that long in tests.
+- Seerr gives people it imported from Jellyfin their user name as email address, so check that it looks like one.
 - Titles and names on the page are only set with `textContent`. Never put a dollar sign followed by a brace in `configPage.html`: Jellyfin removes it.
 
 ## Test builds before pull requests

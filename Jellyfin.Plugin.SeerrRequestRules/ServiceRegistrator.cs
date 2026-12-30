@@ -1,6 +1,7 @@
 using Jellyfin.Plugin.SeerrRequestRules.Services;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -19,9 +20,12 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<StateStore>();
         serviceCollection.AddSingleton<WatchProgress>();
         serviceCollection.AddSingleton<OtherAutoRequest>();
+        serviceCollection.AddSingleton<DeclineMail>();
         serviceCollection.AddSingleton<RequestRules>();
         serviceCollection.AddSingleton<AutoApprove>();
         serviceCollection.AddSingleton<NextSeason>();
+        serviceCollection.AddSingleton<WebHooks>();
+        serviceCollection.AddTransient<IStartupFilter, WebHooksStartupFilter>();
         serviceCollection.AddSingleton<Worker>();
         serviceCollection.AddHostedService(p => p.GetRequiredService<Worker>());
     }

@@ -5,7 +5,7 @@ using Jellyfin.Plugin.SeerrRequestRules.Configuration;
 namespace Jellyfin.Plugin.SeerrRequestRules.Services;
 
 /// <summary>Goes over the show requests that wait for approval: declines, trims and approves them. Also sends failed ones again.</summary>
-public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress watch, OtherAutoRequest other)
+public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress watch, OtherAutoRequest other, DeclineMail mail)
 {
     // Seerr's own numbers for a season that is partly there, there, or was there.
     private static readonly int[] Seen = [4, 5, 7];
@@ -17,22 +17,15 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
     {
         if (await seerr.PendingCountAsync(ct).ConfigureAwait(false) > 0)
         {
-            foreach (var r in await seerr.RequestsAsync("pending", null, ct).ConfigureAwait(false))
+            var declined = new List<Declined>();
+            try
             {
-                if (LeftAlone(c, r.By))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    await HandleAsync(c, r, ct).ConfigureAwait(false);
-                }
-                catch (SeerrException ex) when (ex.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
-                {
-                    // Only this one: a show that TMDB doesn't know any more must not hold up the others.
-                    Log(c, "waiting", r, null, ex.Message + " Trying again.", true);
-                }
+                await PendingAsync(c, declined, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                // Also when Seerr stopped answering halfway: these were declined already.
+                mail.Send(c, declined);
             }
         }
 
@@ -40,6 +33,27 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
         {
             _nextFailedCheck = DateTimeOffset.UtcNow.AddMinutes(1);
             await RetryAsync(c, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task PendingAsync(PluginConfiguration c, List<Declined> declined, CancellationToken ct)
+    {
+        foreach (var r in await seerr.RequestsAsync("pending", null, ct).ConfigureAwait(false))
+        {
+            if (LeftAlone(c, r.By))
+            {
+                continue;
+            }
+
+            try
+            {
+                await HandleAsync(c, r, declined, ct).ConfigureAwait(false);
+            }
+            catch (SeerrException ex) when (ex.Status is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
+            {
+                // Only this one: a show that TMDB doesn't know any more must not hold up the others.
+                Log(c, "waiting", r, null, ex.Message + " Trying again.", true);
+            }
         }
     }
 
@@ -53,7 +67,7 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
         return c.TrimSeasons && real.Count > most ? real.Take(most).ToList() : seasons;
     }
 
-    private async Task HandleAsync(PluginConfiguration c, SeerrRequest r, CancellationToken ct)
+    private async Task HandleAsync(PluginConfiguration c, SeerrRequest r, List<Declined> declined, CancellationToken ct)
     {
         var show = await seerr.ShowAsync(r.TmdbId, ct).ConfigureAwait(false);
         if (c.Skips(show.Title))
@@ -62,7 +76,7 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
         }
 
         var keep = Kept(c, r.Seasons);
-        var (allowed, why) = c.WatchedRule ? Watched(c, r, keep, show) : (true, null);
+        var (allowed, why, earlier, progress) = c.WatchedRule ? Watched(c, r, keep, show) : (true, null, 0, null);
         var trim = keep.Count < r.Seasons.Count;
         var approve = allowed && Approves(c, r);
         if (allowed && !trim && !approve)
@@ -89,10 +103,17 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
             {
                 await seerr.DeclineAsync(r.Id, ct).ConfigureAwait(false);
                 state.Change(s => s.Declined.Add(r.Id));
+                var next = c.AutoRequest && !c.NoAutoRequestUsers.Contains(r.By.Id) && keep is [var only] && only == earlier + 1;
+                declined.Add(new Declined(r.By, r.TmdbId, show.Title, Name(keep), earlier, progress, next));
             }
 
             Log(c, "declined", r, show.Title, $"{Name(keep)}: {why}", !live);
             return;
+        }
+
+        if (live)
+        {
+            state.ForgetNotice(r.By.JellyfinId, r.TmdbId, Name(keep));
         }
 
         if (trim)
@@ -122,7 +143,7 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
     }
 
     /// <summary>Whether the earlier season this person requested is watched far enough, and what that is based on.</summary>
-    private (bool Allowed, string? Why) Watched(PluginConfiguration c, SeerrRequest r, IReadOnlyList<int> keep, SeerrShow show)
+    private (bool Allowed, string? Why, int Earlier, Progress? Progress) Watched(PluginConfiguration c, SeerrRequest r, IReadOnlyList<int> keep, SeerrShow show)
     {
         var first = keep.Where(s => s > 0).DefaultIfEmpty().Min();
         var mine = show.Requests.Where(o => o.Id != r.Id && o.By.Id == r.By.Id && o.Status != RequestStatus.Declined)
@@ -130,7 +151,7 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
         var last = mine.SelectMany(o => o.Seasons).Where(s => s > 0 && s < first).DefaultIfEmpty().Max();
         if (last == 0 || r.By.JellyfinId is not { } user || !watch.HasUser(user))
         {
-            return (true, null);
+            return (true, null, 0, null);
         }
 
         var p = watch.Read(watch.Find(r.TmdbId, show.TvdbId, r.JellyfinSeriesId), user, last);
@@ -138,14 +159,14 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
         {
             // It was there and has been removed since, or can't be matched: nobody can say how much of it was watched.
             return (show.Status.TryGetValue(last, out var status) && Seen.Contains(status)) || mine.Any(o => o.Status == RequestStatus.Completed && o.Seasons.Contains(last))
-                ? (true, $"season {last} isn't in the library any more")
-                : (false, $"season {last} isn't in the library yet");
+                ? (true, $"season {last} isn't in the library any more", last, null)
+                : (false, $"season {last} isn't in the library yet", last, null);
         }
 
         var why = $"watched {p.Played} of {p.Total} episodes of season {last}" + (p.Furthest > p.Played ? $", up to episode {p.Furthest}" : string.Empty);
         // Jellyfin Enhanced requests the next season shortly before the end, which can be early in a short season.
         var left = other.EpisodesLeft;
-        return (Reached(c, Math.Max(p.Played, p.Furthest), p.Total) || (left > 0 && p.Started > 0 && p.Total - p.Played <= left + 1), why);
+        return (Reached(c, Math.Max(p.Played, p.Furthest), p.Total) || (left > 0 && p.Started > 0 && p.Total - p.Played <= left + 1), why, last, p);
     }
 
     public static bool Reached(PluginConfiguration c, int episodes, int total) => total > 0 && episodes > 0 && episodes * 100 >= Math.Clamp(c.WatchPercent, 1, 100) * total;

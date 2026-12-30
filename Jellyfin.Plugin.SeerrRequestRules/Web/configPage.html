@@ -256,6 +256,18 @@
                             <div class="fieldDescription"><span id="WatchExample"></span></div>
                             <div class="srr-more">Reached when they've watched this many episodes of the season, or when they're this far into it, even if they skipped some.<br><br>Also used on the Next season tab. There, only episodes watched to the end count.</div>
                         </div>
+                        <div class="srr-opt" id="PopupDeclinedRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="PopupDeclined" type="checkbox"><span>Show people a popup when a season is declined</span></label>
+                            <div class="fieldDescription">Right after they request it in Jellyfin, for example with Jellyfin Enhanced or Network Pages.</div>
+                            <div class="srr-more">Says which season was declined, how much of the earlier one they have to watch first, and how far they are.<br><br>For requests made elsewhere, such as in Seerr itself, it shows the next time they open Jellyfin. It shows in the web client and in apps that use it, once the page has been loaded again. Nothing is shown in Preview.</div>
+                        </div>
+                        <div class="srr-opt" id="EmailDeclinedRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="EmailDeclined" type="checkbox"><span>Email people when a season is declined</span></label>
+                            <div class="fieldDescription" id="EmailText"></div>
+                            <div class="srr-more">Says the same as the popup.<br><br>The address comes from Password Reset, Account Requests or Seerr, in that order. Nothing is sent in Preview.<br><br>Seerr can send its own email about declined requests, without the reason. Turn that off in Seerr if people get two.</div>
+                            <div class="srr-state" id="HubRow" hidden><button is="emby-button" type="button" id="InstallHub" class="raised emby-button">Install Email Hub</button><span id="HubResult" role="status"></span></div>
+                            <div class="srr-state" id="SampleRow"><button is="emby-button" type="button" id="Sample" class="raised emby-button">Email me an example</button><span id="SampleResult" role="status"></span></div>
+                        </div>
                     </section>
                     <section class="srr-card">
                         <h2>Approving</h2>
@@ -458,7 +470,7 @@
 
             // --- state ---
 
-            var boxes = ['TrimSeasons', 'WatchedRule', 'Approve4k', 'ManageAutoApprove', 'RetryFailed', 'AutoRequest'];
+            var boxes = ['TrimSeasons', 'WatchedRule', 'PopupDeclined', 'EmailDeclined', 'Approve4k', 'ManageAutoApprove', 'RetryFailed', 'AutoRequest'];
             var texts = ['Mode', 'Approve', 'SkipTitles', 'SeerrUrl', 'SeerrApiKey'];
             var numbers = { CheckSeconds: 30, SeasonsPerRequest: 1, WatchPercent: 50, RetryMinutes: 120 };
             var limitFields = ['MovieLimit', 'MovieDays', 'TvLimit', 'TvDays'];
@@ -466,6 +478,9 @@
             var saved = null;      // the settings as they were read
             var limits = null;     // Seerr's limits as they were read, or null while they aren't known
             var exempt = [], noNext = [];
+            var hub = '';          // while Email Hub isn't running: 'restart', 'off' or '' when it isn't installed
+            var HUB = 'e78845b2a6c744358fee010c030069be';
+            function plain(id) { return String(id || '').replace(/-/g, '').toLowerCase(); }
 
             function setDirty(on) { $('Dirty').hidden = !on; }
             function whole(id, otherwise) {
@@ -482,6 +497,11 @@
                 $('Typed').hidden = !!$('SeerrSourcePluginId').value;
                 $('SeasonsPerRequestRow').hidden = !$('TrimSeasons').checked;
                 $('WatchPercentRow').hidden = !$('WatchedRule').checked && !$('AutoRequest').checked;
+                $('PopupDeclinedRow').hidden = $('EmailDeclinedRow').hidden = !$('WatchedRule').checked;
+                $('SampleRow').hidden = !$('EmailDeclined').checked || !status || status.email !== 'ready';
+                $('EmailText').textContent = !status || status.email === 'ready' ? 'Sent through Email Hub, with its mail server and look.'
+                    : status.email === 'setup' ? 'Email Hub\'s mail server isn\'t set up yet, so nothing can be sent.' : { restart: 'Email Hub is installed. Restart Jellyfin to finish.', off: 'Email Hub is turned off. Turn it on under Plugins and restart Jellyfin, so emails can be sent.' }[hub] || 'Install the Email Hub plugin to send emails.';
+                $('HubRow').hidden = !status || status.email !== 'missing' || !!hub;
                 $('WatchExample').textContent = 'In a season of 10 episodes, that is ' + count(Math.ceil(percent / 10), 'episode', 'episodes') + '.';
                 $('NextText').textContent = 'Once someone has watched ' + percent + '% of a season. You set how much on the Season rules tab.';
                 $('Approve4kRow').hidden = $('Approve').value !== 'all';
@@ -510,6 +530,7 @@
                     var past = status.people.filter(function (p) { return p.autoApprove && c.ExemptUsers.indexOf(p.id) < 0; }).length;
                     if (past) list.push([count(past, 'person has', 'people have') + ' auto-approve for shows in Seerr and get past the rules.', 'TabRules']);
                 }
+                if (c.WatchedRule && c.EmailDeclined && status.email !== 'ready') list.push([status.email === 'setup' ? 'Set up Email Hub\'s mail server, so people can be emailed.' : hub === 'restart' ? 'Restart Jellyfin to finish installing Email Hub, so people can be emailed.' : hub === 'off' ? 'Turn on Email Hub, so people can be emailed.' : 'Install Email Hub, so people can be emailed.', 'TabRules']);
                 if (c.Mode === 'on' && c.Approve === 'none' && status.changed) list.push([count(status.changed, 'person', 'people') + ' had auto-approve for shows. Their requests now wait for you.', 'TabRules']);
                 $('AttentionList').replaceChildren.apply($('AttentionList'), list.map(function (item) {
                     var li = document.createElement('li');
@@ -556,7 +577,7 @@
             }
 
             var kinds = {
-                trimmed: ['Cut', 'Would cut', 'good'], declined: ['Declined', 'Would decline', 'bad'], approved: ['Approved', 'Would approve', 'good'],
+                trimmed: ['Cut', 'Would cut', 'good'], declined: ['Declined', 'Would decline', 'bad'], emailed: ['Emailed', 'Emailed', ''], approved: ['Approved', 'Would approve', 'good'],
                 requested: ['Requested', 'Would request', 'good'], retried: ['Sent again', 'Would send again', 'wait'], waiting: ['Waiting', 'Waiting', 'wait'],
                 settings: ['Settings', 'Settings', ''], failed: ['Failed', 'Failed', 'bad']
             };
@@ -582,13 +603,46 @@
                 });
             }
 
+            function findHub() {
+                return ApiClient.getJSON(ApiClient.getUrl('Plugins')).then(function (all) {
+                    var mine = all.filter(function (p) { return plain(p.Id) === HUB && p.Status !== 'Deleted'; });
+                    hub = !mine.length ? '' : mine.some(function (p) { return p.Status === 'Active' || p.Status === 'Restart'; }) ? 'restart' : 'off';
+                }).catch(function () { hub = ''; });
+            }
+            function installHub() {
+                $('InstallHub').disabled = true;
+                $('HubResult').textContent = 'One moment...';
+                ApiClient.getJSON(ApiClient.getUrl('Packages')).then(function (all) {
+                    var found = (all || []).filter(function (p) { return plain(p.guid || p.Guid || p.id || p.Id) === HUB; })[0];
+                    var versions = found ? found.versions || found.Versions || [] : [];
+                    if (!versions.length) {
+                        $('HubResult').textContent = 'It isn\'t in your plugin catalogs. Add this repository on the Dashboard\'s Plugins page, then try again: https://raw.githubusercontent.com/kylerobi/jellyfin-plugin-repo/main/manifest.json';
+                        return null;
+                    }
+                    var v = versions[0];
+                    var query = { assemblyGuid: HUB, version: v.version || v.Version };
+                    if (v.repositoryUrl || v.RepositoryUrl) query.repositoryUrl = v.repositoryUrl || v.RepositoryUrl;
+                    return ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('Packages/Installed/' + encodeURIComponent(found.name || found.Name), query) }).then(function () {
+                        $('HubResult').textContent = '';
+                        hub = 'restart';
+                        showAttention();
+                        showRows();
+                    });
+                }).catch(function () {
+                    $('HubResult').textContent = 'That didn\'t work. You can install Email Hub from the catalog on the Dashboard\'s Plugins page instead.';
+                }).then(function () { $('InstallHub').disabled = false; });
+            }
+
             // Leaves unsaved ticks in the list of people alone.
             function refresh() {
                 clearTimeout(timer);
                 if (!page.isConnected) return Promise.resolve();
+                var first = false;
                 return call('GET', 'Status').then(function (s) {
-                    var first = !status || String(status.people.map(function (p) { return p.id; })) !== String(s.people.map(function (p) { return p.id; }));
+                    first = !status || String(status.people.map(function (p) { return p.id; })) !== String(s.people.map(function (p) { return p.id; }));
                     status = s;
+                    return s.email === 'missing' ? findHub() : null;
+                }).then(function () {
                     showAttention();
                     if (first) showPeople();
                     showRows();
@@ -657,6 +711,12 @@
                 call('POST', 'Test', { SeerrUrl: $('SeerrUrl').value.trim(), SeerrApiKey: $('SeerrApiKey').value.trim(), SeerrSourcePluginId: $('SeerrSourcePluginId').value })
                     .then(function (r) { $('TestResult').textContent = r.ok ? 'Connected to Seerr ' + r.version + '.' : r.error; },
                         function () { $('TestResult').textContent = 'Jellyfin didn\'t answer. Try again.'; });
+            });
+            $('InstallHub').addEventListener('click', installHub);
+            $('Sample').addEventListener('click', function () {
+                $('SampleResult').textContent = 'Sending...';
+                call('POST', 'SampleEmail').then(function (r) { $('SampleResult').textContent = r.ok ? 'Sent. Look in your inbox.' : r.error; },
+                    function () { $('SampleResult').textContent = 'Jellyfin didn\'t answer. Try again.'; });
             });
             $('Check').addEventListener('click', function () {
                 $('Check').disabled = true;

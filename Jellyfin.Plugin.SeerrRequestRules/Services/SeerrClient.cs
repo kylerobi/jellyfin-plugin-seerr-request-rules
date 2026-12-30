@@ -171,6 +171,10 @@ public class SeerrClient(IHttpClientFactory http, SeerrSource source)
     public async Task<List<SeerrUser>> UsersAsync(CancellationToken ct) =>
         (await PagesAsync("user?sort=created", ct).ConfigureAwait(false)).Select(ReadUser).OfType<SeerrUser>().DistinctBy(u => u.Id).ToList();
 
+    /// <summary>The address on someone's Seerr account. Not part of <see cref="SeerrUser"/>, so it can't end up in a file or log.</summary>
+    public async Task<string?> EmailAsync(int userId, CancellationToken ct) =>
+        Text((await SendAsync(HttpMethod.Get, $"user/{userId}", null, ct).ConfigureAwait(false))?["email"]);
+
     public Task SetPermissionsAsync(int userId, Permissions permissions, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, $"user/{userId}/settings/permissions", new JsonObject { ["permissions"] = (int)permissions }, ct);
 

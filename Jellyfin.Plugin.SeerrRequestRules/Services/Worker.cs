@@ -13,6 +13,8 @@ public class Worker(SeerrClient seerr, RequestRules rules, AutoApprove autoAppro
     private readonly SemaphoreSlim _wake = new(0, 1);
     private volatile bool _settingsChanged = true;
     private volatile bool _uninstalling;
+    private readonly Lock _soonLock = new();
+    private Task? _soon;
 
     public static Worker? Current { get; private set; }
 
@@ -48,10 +50,37 @@ public class Worker(SeerrClient seerr, RequestRules rules, AutoApprove autoAppro
         }
     }
 
+    /// <summary>
+    /// A run that starts after this call, for someone who just requested something. However many people ask at once, at most one
+    /// run waits behind the current one. It isn't tied to the person's own connection, which could end in the middle of it.
+    /// </summary>
+    public Task RunSoonAsync()
+    {
+        lock (_soonLock)
+        {
+            return _soon ??= Task.Run(async () =>
+            {
+                await _gate.WaitAsync().ConfigureAwait(false);
+                lock (_soonLock)
+                {
+                    _soon = null;
+                }
+
+                await RunHeldAsync(false, CancellationToken.None).ConfigureAwait(false);
+            });
+        }
+    }
+
     /// <summary>One run. With <paramref name="everything"/>, people's permissions in Seerr too, which are otherwise looked at every 10 minutes.</summary>
     public async Task RunAsync(bool everything, CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
+        await RunHeldAsync(everything, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The run itself, once it's this one's turn. Lets the next one go when it's done.</summary>
+    private async Task RunHeldAsync(bool everything, CancellationToken ct)
+    {
         try
         {
             if (_uninstalling)

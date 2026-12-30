@@ -25,6 +25,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>How much of a season has to be watched, in percent. Also when the next season is requested.</summary>
     public int WatchPercent { get; set; } = 50;
 
+    /// <summary>Tell people the same in a popup inside Jellyfin.</summary>
+    public bool PopupDeclined { get; set; } = true;
+
+    /// <summary>Email people when a later season is declined, with what to watch first. Needs Email Hub.</summary>
+    public bool EmailDeclined { get; set; }
+
     /// <summary>Which requests are approved once they pass: "had" (people who had auto-approve in Seerr), "all" or "none".</summary>
     public string Approve { get; set; } = "had";
 
