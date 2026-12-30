@@ -256,10 +256,15 @@
                             <div class="fieldDescription"><span id="WatchExample"></span></div>
                             <div class="srr-more">Reached when they've watched this many episodes of the season, or when they're this far into it, even if they skipped some.<br><br>Also used on the Next season tab. There, only episodes watched to the end count.</div>
                         </div>
+                        <div class="srr-opt" id="PopupDeclinedRow">
+                            <label class="checkboxContainer"><input is="emby-checkbox" id="PopupDeclined" type="checkbox"><span>Show people a popup when a season is declined</span></label>
+                            <div class="fieldDescription">Right after they request it in Jellyfin, for example with Jellyfin Enhanced or Network Pages.</div>
+                            <div class="srr-more">Says which season was declined, how much of the earlier one they have to watch first, and how far they are.<br><br>For requests made elsewhere, such as in Seerr itself, it shows the next time they open Jellyfin. It shows in the web client and in apps that use it, once the page has been loaded again. Nothing is shown in Preview.</div>
+                        </div>
                         <div class="srr-opt" id="EmailDeclinedRow">
                             <label class="checkboxContainer"><input is="emby-checkbox" id="EmailDeclined" type="checkbox"><span>Email people when a season is declined</span></label>
                             <div class="fieldDescription" id="EmailText"></div>
-                            <div class="srr-more">Says which season was declined, how much of the earlier one they have to watch first, and how far they are.<br><br>The address comes from Password Reset, Account Requests or Seerr, in that order. Nothing is sent in Preview.<br><br>Seerr can send its own email about declined requests, without the reason. Turn that off in Seerr if people get two.</div>
+                            <div class="srr-more">Says the same as the popup.<br><br>The address comes from Password Reset, Account Requests or Seerr, in that order. Nothing is sent in Preview.<br><br>Seerr can send its own email about declined requests, without the reason. Turn that off in Seerr if people get two.</div>
                             <div class="srr-state" id="HubRow" hidden><button is="emby-button" type="button" id="InstallHub" class="raised emby-button">Install Email Hub</button><span id="HubResult" role="status"></span></div>
                             <div class="srr-state" id="SampleRow"><button is="emby-button" type="button" id="Sample" class="raised emby-button">Email me an example</button><span id="SampleResult" role="status"></span></div>
                         </div>
@@ -465,7 +470,7 @@
 
             // --- state ---
 
-            var boxes = ['TrimSeasons', 'WatchedRule', 'EmailDeclined', 'Approve4k', 'ManageAutoApprove', 'RetryFailed', 'AutoRequest'];
+            var boxes = ['TrimSeasons', 'WatchedRule', 'PopupDeclined', 'EmailDeclined', 'Approve4k', 'ManageAutoApprove', 'RetryFailed', 'AutoRequest'];
             var texts = ['Mode', 'Approve', 'SkipTitles', 'SeerrUrl', 'SeerrApiKey'];
             var numbers = { CheckSeconds: 30, SeasonsPerRequest: 1, WatchPercent: 50, RetryMinutes: 120 };
             var limitFields = ['MovieLimit', 'MovieDays', 'TvLimit', 'TvDays'];
@@ -492,7 +497,7 @@
                 $('Typed').hidden = !!$('SeerrSourcePluginId').value;
                 $('SeasonsPerRequestRow').hidden = !$('TrimSeasons').checked;
                 $('WatchPercentRow').hidden = !$('WatchedRule').checked && !$('AutoRequest').checked;
-                $('EmailDeclinedRow').hidden = !$('WatchedRule').checked;
+                $('PopupDeclinedRow').hidden = $('EmailDeclinedRow').hidden = !$('WatchedRule').checked;
                 $('SampleRow').hidden = !$('EmailDeclined').checked || !status || status.email !== 'ready';
                 $('EmailText').textContent = !status || status.email === 'ready' ? 'Sent through Email Hub, with its mail server and look.'
                     : status.email === 'setup' ? 'Email Hub\'s mail server isn\'t set up yet, so nothing can be sent.' : { restart: 'Email Hub is installed. Restart Jellyfin to finish.', off: 'Email Hub is turned off. Turn it on under Plugins and restart Jellyfin, so emails can be sent.' }[hub] || 'Install the Email Hub plugin to send emails.';

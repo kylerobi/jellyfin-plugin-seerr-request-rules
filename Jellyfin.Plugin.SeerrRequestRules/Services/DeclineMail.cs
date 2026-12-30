@@ -14,10 +14,10 @@ namespace Jellyfin.Plugin.SeerrRequestRules.Services;
 /// <param name="Earlier">The season to watch first.</param>
 /// <param name="Progress">How far they are in it, or null when it isn't in the library yet.</param>
 /// <param name="ThenRequested">Whether the plugin requests the declined season by itself once enough is watched.</param>
-public record Declined(SeerrUser By, string Title, string What, int Earlier, Progress? Progress, bool ThenRequested);
+public record Declined(SeerrUser By, int TmdbId, string Title, string What, int Earlier, Progress? Progress, bool ThenRequested);
 
 /// <summary>
-/// Tells people by email why a season was declined and what to do. Email Hub sends it, with its mail server and look.
+/// Tells people by email and in a popup why a season was declined and what to do. Email Hub sends the email, with its mail server and look; client.js shows the popup.
 /// Nothing here may hold up or stop the rules, and addresses are never stored or logged.
 /// </summary>
 public class DeclineMail(SeerrClient seerr, StateStore state, IApplicationPaths paths, IServerApplicationHost host, ILogger<DeclineMail> logger)
@@ -25,6 +25,17 @@ public class DeclineMail(SeerrClient seerr, StateStore state, IApplicationPaths 
     /// <summary>One email per person, however many of their requests were declined in this round.</summary>
     public void Send(PluginConfiguration c, IReadOnlyList<Declined> declined)
     {
+        if (c.PopupDeclined && declined.Count > 0)
+        {
+            var popups = declined.Select(d => Message(c.WatchPercent, d)).ToList();
+            state.Change(s =>
+            {
+                // Only the newest about the same season.
+                s.Notices.RemoveAll(o => o.Utc < DateTime.UtcNow.AddDays(-7) || popups.Any(n => n.UserId == o.UserId && n.About == o.About));
+                s.Notices.AddRange(popups);
+            });
+        }
+
         if (!c.EmailDeclined || declined.Count == 0)
         {
             return;
@@ -70,14 +81,13 @@ public class DeclineMail(SeerrClient seerr, StateStore state, IApplicationPaths 
         }
 
         var by = new SeerrUser(0, string.Empty, Permissions.None, user, default);
-        var (subject, html) = Write(c.WatchPercent, [new Declined(by, "Example Show", "Season 2", 1, new Progress(10, 2, 2, 2, 2), c.AutoRequest)]);
+        var (subject, html) = Write(c.WatchPercent, [new Declined(by, 0, "Example Show", "Season 2", 1, new Progress(10, 2, 2, 2, 2), c.AutoRequest)]);
         await EmailHubBridge.SendAsync(to!.Trim(), subject, html, host.FriendlyName, ct).ConfigureAwait(false);
     }
 
     /// <summary>The subject and message. Titles come from outside, so everything is encoded.</summary>
     public static (string Subject, string Html) Write(int percent, IReadOnlyList<Declined> declined)
     {
-        percent = Math.Clamp(percent, 1, 100);
         var html = declined.Count == 1
             ? $"<p>{Text(declined[0], percent)}</p>"
             : "<p>Some of your requests were declined for now:</p>" + string.Concat(declined.Select(d => $"<p>{Text(d, percent)}</p>"));
@@ -86,21 +96,33 @@ public class DeclineMail(SeerrClient seerr, StateStore state, IApplicationPaths 
         return (new string(subject.Where(ch => !char.IsControl(ch)).ToArray()), html);
     }
 
+    /// <summary>What to tell someone, as plain text. The email and the popup say the same.</summary>
+    public static Notice Message(int percent, Declined d)
+    {
+        percent = Math.Clamp(percent, 1, 100);
+        var what = $"{char.ToLowerInvariant(d.What[0])}{d.What[1..]}";
+        var message = new Notice
+        {
+            UserId = d.By.JellyfinId ?? Guid.Empty,
+            About = Notice.For(d.TmdbId, d.What),
+            Before = $"Your request for {what} of ",
+            Title = d.Title,
+            After = $" was declined for now, because you haven't watched enough of season {d.Earlier} yet."
+        };
+        message.More.Add(d.Progress is { Total: > 0 } p
+            ? $"Watch at least {percent}% of season {d.Earlier} first. That's {((p.Total * percent) + 99) / 100} of its {p.Total} episodes, and you've watched {p.Played} so far."
+            : $"Season {d.Earlier} isn't here yet. Once it is, watch at least {percent}% of it first.");
+        message.More.Add(d.ThenRequested
+            ? $"Once you've watched enough, {what} will be requested on your behalf. You don't have to request it again."
+            : $"Then you can request {what} again.");
+        return message;
+    }
+
     private static string Text(Declined d, int percent)
     {
-        var what = $"{char.ToLowerInvariant(d.What[0])}{d.What[1..]}";
-        var text = $"Your request for {what} of <b>{WebUtility.HtmlEncode(d.Title)}</b> was declined for now, because you haven't watched enough of season {d.Earlier} yet.<br><br>";
-        if (d.Progress is { Total: > 0 } p)
-        {
-            var needed = ((p.Total * percent) + 99) / 100;
-            text += $"Watch at least {percent}% of season {d.Earlier} first. That's {needed} of its {p.Total} episodes, and you've watched {p.Played} so far.";
-        }
-        else
-        {
-            text += $"Season {d.Earlier} isn't here yet. Once it is, watch at least {percent}% of it first.";
-        }
-
-        return text + (d.ThenRequested ? $"<br><br>Once you've watched enough, {what} will be requested on your behalf. You don't have to request it again." : $" Then you can request {what} again.");
+        var m = Message(percent, d);
+        return WebUtility.HtmlEncode(m.Before) + $"<b>{WebUtility.HtmlEncode(m.Title)}</b>" + WebUtility.HtmlEncode(m.After)
+            + string.Concat(m.More.Select(l => "<br><br>" + WebUtility.HtmlEncode(l)));
     }
 
     private static void Ready()

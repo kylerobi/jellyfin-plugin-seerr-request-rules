@@ -166,6 +166,7 @@ public class NextSeason(SeerrClient seerr, StateStore state, WatchProgress watch
         }
 
         state.Change(s => s.Requested.Add(key));
+        state.ForgetNotice(w.UserId, tmdb, name);
         if (id is not null)
         {
             Log("requested", why, id, false);

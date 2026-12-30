@@ -13,6 +13,8 @@ Jellyfin plugin (C#, `Jellyfin.Plugin.SeerrRequestRules/`) that keeps show reque
 - `DeclineMail` (setting `EmailDeclined`) tells people why a season was declined, one email per person and round, after the round and in the background: it must never hold up or stop the rules. It goes through Email Hub's `HubApi` by reflection (`EmailHubBridge.cs`, the same file as in Password Reset and Account Requests). Addresses are read from those two plugins' files or Seerr when sending, and never stored or logged. `Status.email` is `ready`, `setup` or `missing`; the page offers to install Email Hub when it's missing.
 - `SeerrSource` can take the address and key from another plugin's settings by reflection; the setting names must match.
 - The default mode is Preview, on purpose: another tool may still be changing requests.
+- The popup (`PopupDeclined`) uses the same text: `DeclineMail.Message` makes a `Notice`, which waits in the state until that person has seen it, or until the season is fine after all (`ForgetNotice`). `WebHooks` adds `Web/client.js`, which only watches for successful POSTs to a path with `/request` or `/requests`, never changes them, and then calls `POST Declined`; that runs a check at once (`Worker.RunSoonAsync`, at most one waiting). `DeclinedController` takes the person from the sign-in, never from a parameter.
+- After a start, the worker waits 20 seconds before its first round: wait that long in tests.
 - Seerr gives people it imported from Jellyfin their user name as email address, so check that it looks like one.
 - Titles and names on the page are only set with `textContent`. Never put a dollar sign followed by a brace in `configPage.html`: Jellyfin removes it.
 

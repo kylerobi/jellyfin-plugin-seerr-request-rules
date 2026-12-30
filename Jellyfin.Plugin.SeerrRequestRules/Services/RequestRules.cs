@@ -104,11 +104,16 @@ public class RequestRules(SeerrClient seerr, StateStore state, WatchProgress wat
                 await seerr.DeclineAsync(r.Id, ct).ConfigureAwait(false);
                 state.Change(s => s.Declined.Add(r.Id));
                 var next = c.AutoRequest && !c.NoAutoRequestUsers.Contains(r.By.Id) && keep is [var only] && only == earlier + 1;
-                declined.Add(new Declined(r.By, show.Title, Name(keep), earlier, progress, next));
+                declined.Add(new Declined(r.By, r.TmdbId, show.Title, Name(keep), earlier, progress, next));
             }
 
             Log(c, "declined", r, show.Title, $"{Name(keep)}: {why}", !live);
             return;
+        }
+
+        if (live)
+        {
+            state.ForgetNotice(r.By.JellyfinId, r.TmdbId, Name(keep));
         }
 
         if (trim)

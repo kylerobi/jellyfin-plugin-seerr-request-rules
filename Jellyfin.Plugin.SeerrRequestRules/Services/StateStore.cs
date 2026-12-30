@@ -38,6 +38,30 @@ public class Taken
     public DateTimeOffset Utc { get; set; } = DateTimeOffset.UtcNow;
 }
 
+/// <summary>What someone is told about a declined season, in the email and in the popup. The title stands between Before and After.</summary>
+public class Notice
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>The Jellyfin account it's for.</summary>
+    public Guid UserId { get; set; }
+
+    /// <summary>Which show and season it's about.</summary>
+    public string About { get; set; } = string.Empty;
+
+    public DateTime Utc { get; set; } = DateTime.UtcNow;
+
+    public string Before { get; set; } = string.Empty;
+
+    public string Title { get; set; } = string.Empty;
+
+    public string After { get; set; } = string.Empty;
+
+    public List<string> More { get; set; } = new();
+
+    public static string For(int tmdbId, string what) => $"{tmdbId}:{what}";
+}
+
 /// <summary>A next season that couldn't be requested yet.</summary>
 public class Wanted
 {
@@ -68,6 +92,9 @@ public class State
 
     /// <summary>Requests this plugin declined, as opposed to an administrator.</summary>
     public List<int> Declined { get; set; } = new();
+
+    /// <summary>Popups that weren't shown yet.</summary>
+    public List<Notice> Notices { get; set; } = new();
 
     /// <summary>Whether Jellyfin Enhanced's own next-season requests were turned off by this plugin.</summary>
     public bool EnhancedTurnedOff { get; set; }
@@ -124,12 +151,23 @@ public class StateStore
         }
     }
 
+    /// <summary>Drops a popup nobody saw yet, because that season is fine now.</summary>
+    public void ForgetNotice(Guid? userId, int tmdbId, string what)
+    {
+        var about = Notice.For(tmdbId, what);
+        if (Read(s => s.Notices.Exists(n => n.UserId == userId && n.About == about)))
+        {
+            Change(s => s.Notices.RemoveAll(n => n.UserId == userId && n.About == about));
+        }
+    }
+
     public void Change(Action<State> change)
     {
         lock (_lock)
         {
             change(_state);
             Trim(_state.Log, MaxLog);
+            Trim(_state.Notices, MaxLog);
             Trim(_state.Requested, MaxIds);
             Trim(_state.Declined, MaxIds);
             try
